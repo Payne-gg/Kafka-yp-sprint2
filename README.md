@@ -169,4 +169,31 @@ docker compose down -v
 - `Dockerfile` — сборка контейнера процессора.
 - `docker-compose.yml` — Zookeeper, Kafka, Kafka UI, процессор и инициализация топиков.
 
+### Зависимости Python и как я решал проблемы
+Работал в Windows 11 + WSL2 и в Docker. В процессе столкнулся с несколькими нюансами совместимости.
+
+- aiokafka и kafka-python:
+  - `faust-streaming==0.10.13` требует `aiokafka<0.9.0`. Сначала стояла более новая `aiokafka`, из-за чего решатель зависимостей ругался.
+  - Даже с `aiokafka==0.8.1` словил падение при импорте: `ImportError: cannot import name 'collect_hosts' from 'kafka.conn'` — это из-за несовместимой версии `kafka-python`.
+  - Решение: зафиксировал пары версий, которые дружат друг с другом и с Faust Streaming:
+    - `aiokafka==0.8.1`
+    - `kafka-python==2.0.2`
+
+- mode-streaming и OrderedDict:
+  - При старте воркера падало с `ImportError: cannot import name 'OrderedDict' from 'mode.utils.compat'`.
+  - Это следствие несовместимости свежих версий `mode-streaming` и текущей ветки Faust Streaming.
+  - Решение: зафиксировал `mode-streaming==0.3.1` (pip помечает как yanked, но для проекта сойдёт).
+
+- uvloop на Windows:
+  - `uvloop` полезен в Linux, но на Windows не нужен. В `requirements.txt` оставил маркер `; sys_platform != 'win32'`, чтобы он не ставился в venv под Windows.
+
+- Отправка тестовых данных из Docker:
+  - Для «одноразового» контейнера Python важно запускать его в сети `kafka_2_default` и монтировать текущую папку в `/work`; тогда скрипт видит исходники и пакетные версии.
+
+- Метаданные `__faust` в сообщениях:
+  - Сообщения `FilteredMessage` сериализуются как `faust.Record`, поэтому видно поле `__faust`. Это норма для Faust.
+  - Если нужен «чистый» JSON в `filtered_messages`, можно переключить сериализацию на явный JSON/RAW и слать словари — оставил так, как ближе к типичному Faust-пайплайну.
+
+Итог: набор версий в `requirements.txt` подобран так, чтобы и контейнер, и локальный venv стабильно стартовали, а воркер Faust корректно подключался к Kafka и обрабатывал поток.
+
 
